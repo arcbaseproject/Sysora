@@ -52,7 +52,7 @@ class SystemTargetAccess(
             else if (pm.checkPermission(t.permission, t.pkg) == PackageManager.PERMISSION_GRANTED) "granted" else "revoked"
         }.getOrNull()
         is Target.BackgroundOp -> privileges.backend(Capability.SHELL)?.let { b ->
-            val r = b.exec("cmd appops get ${quote(t.pkg)} RUN_ANY_IN_BACKGROUND")
+            val r = b.exec(backgroundCommand(t.pkg, userId))
             if (!r.ok) null else parseAppOp(r.out)
         }
     }
@@ -74,12 +74,18 @@ class SystemTargetAccess(
             // -k keeps the app's data so a restore brings it back as it was.
             is Target.PackageInstalled -> if (v == "removed") "pm uninstall -k --user $userId ${quote(t.pkg)}" else "cmd package install-existing --user $userId ${quote(t.pkg)}"
             is Target.Permission -> "pm ${if (v == "granted") "grant" else "revoke"} --user $userId ${quote(t.pkg)} ${quote(t.permission)}"
-            is Target.BackgroundOp -> "cmd appops set ${quote(t.pkg)} RUN_ANY_IN_BACKGROUND ${quote(v)}"
+            is Target.BackgroundOp -> backgroundCommand(t.pkg, userId, v)
         }
         return backend.exec(cmd)
     }
 
     companion object {
+        internal fun backgroundCommand(pkg: String, userId: Int, value: String? = null): String {
+            val action = if (value == null) "get" else "set"
+            val suffix = value?.let { " ${quote(it)}" }.orEmpty()
+            return "cmd appops $action --user $userId ${quote(pkg)} RUN_ANY_IN_BACKGROUND$suffix"
+        }
+
         /** "RUN_ANY_IN_BACKGROUND: ignore; time=+1d" -> "ignore"; "No operations." -> "default". */
         fun parseAppOp(out: String): String {
             val line = out.lines().firstOrNull { it.trim().startsWith("RUN_ANY_IN_BACKGROUND") } ?: return "default"

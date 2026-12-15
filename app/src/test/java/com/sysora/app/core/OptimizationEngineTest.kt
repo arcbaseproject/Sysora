@@ -7,6 +7,7 @@ import com.sysora.app.core.optimization.Change
 import com.sysora.app.core.optimization.Constraint
 import com.sysora.app.core.optimization.OpKind
 import com.sysora.app.core.optimization.OptimizationEngine
+import com.sysora.app.core.optimization.SystemTargetAccess
 import com.sysora.app.core.optimization.Target
 import com.sysora.app.core.optimization.TargetAccess
 import com.sysora.app.core.database.OperationDao
@@ -209,5 +210,12 @@ class OptimizationEngineTest {
                 assertTrue(engine.apply(restore) is ApplyResult.Success)
             }
         }
+    }
+
+    @Test fun backgroundCommandsUseCorrectUser() {
+        assertEquals("cmd appops get --user 10 'com.example' RUN_ANY_IN_BACKGROUND",
+            SystemTargetAccess.backgroundCommand("com.example", 10))
+        assertEquals("cmd appops set --user 10 'com.example' RUN_ANY_IN_BACKGROUND 'ignore'",
+            SystemTargetAccess.backgroundCommand("com.example", 10, "ignore"))
     }
 }
