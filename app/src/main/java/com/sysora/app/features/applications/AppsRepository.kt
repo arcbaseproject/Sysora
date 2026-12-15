@@ -194,6 +194,14 @@ object PackageKnowledge {
         "com.google.android.apps.nexuslauncher", "com.android.launcher3", "com.google.android.setupwizard",
         "com.android.emergency", "com.google.android.apps.safetyhub", "com.android.cellbroadcastreceiver",
         "com.google.android.cellbroadcastreceiver", "com.google.android.cellbroadcastservice",
+        // Calls and messaging plumbing that isn't the default dialer/SMS app itself.
+        "com.android.incallui", "com.android.carrierconfig", "com.android.mms.service",
+        // Manufacturer packages whose removal is known to break calls or boot-loop the phone. Launchers, keyboards,
+        // dialers and SMS apps are covered dynamically. shortcut: hand-picked, extend from real reports per OEM.
+        "com.samsung.android.incallui", "com.samsung.android.app.telephonyui", "com.sec.phone", "com.sec.imsservice",
+        "com.sec.android.app.SecSetupWizard",
+        "com.miui.securitycenter", "com.miui.securitycore", "com.lbe.security.miui", "com.miui.core", "com.miui.system",
+        "com.coloros.safecenter",
     )
 
     val known: Map<String, PackageAdvice> = mapOf(

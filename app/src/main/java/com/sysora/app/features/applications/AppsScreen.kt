@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -161,10 +162,10 @@ fun AppsScreen() {
     var sortMenu by rememberSaveable { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) { vm.reload(); onPauseOrDispose { } }
     val shown = apps?.let { AppsViewModel.filter(it, query, filter, sort) }
-    // shortcut: selection is lost on rotation or process death, make it saveable if that bothers anyone.
-    var selected by remember { mutableStateOf(emptySet<String>()) }
+    var selected by rememberSaveable(stateSaver = listSaver<Set<String>, String>({ it.toList() }, { it.toSet() })) { mutableStateOf(emptySet()) }
     var confirm by remember { mutableStateOf(false) }
     // User apps go through Android's uninstall dialog, one after another.
+    // Not saveable on purpose: after recreation the effect would reopen a dialog that is still showing.
     var userQueue by remember { mutableStateOf(emptyList<String>()) }
     val uninstaller = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { userQueue = userQueue.drop(1); vm.reload() }
     LaunchedEffect(userQueue) { userQueue.firstOrNull()?.let { uninstaller.launch(Intent(Intent.ACTION_DELETE, Uri.parse("package:$it"))) } }

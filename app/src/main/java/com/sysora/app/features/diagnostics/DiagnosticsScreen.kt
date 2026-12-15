@@ -145,7 +145,7 @@ fun DiagnosticsScreen() {
         if (results.isNotEmpty()) item {
             val cores = Runtime.getRuntime().availableProcessors()
             fun ok(b: BenchmarkEntity) = BenchmarkRunner.consistent(b.cpuSingle, b.cpuMulti, cores)
-            BenchmarkCard(results[0], results.drop(1).firstOrNull(::ok), ok(results[0]))
+            BenchmarkCard(results[0], BenchmarkRunner.baseline(results.drop(1), ::ok) { it.appliedChanges }, ok(results[0]))
         }
         item {
             SectionCard("Thermal", icon = Icons.Rounded.Thermostat) {
@@ -186,17 +186,20 @@ fun DiagnosticsScreen() {
 }
 
 @Composable
-private fun BenchmarkCard(latest: BenchmarkEntity, previousRun: BenchmarkEntity?, consistent: Boolean) {
-    val previous = previousRun.takeIf { consistent } // never compare a disturbed run
+private fun BenchmarkCard(latest: BenchmarkEntity, baseline: List<BenchmarkEntity>, consistent: Boolean) {
+    val base = if (consistent) baseline else emptyList() // never compare a disturbed run
+    fun median(f: (BenchmarkEntity) -> Double) = BenchmarkRunner.median(base.map(f))
     fun delta(a: Double, b: Double?) = if (b == null) "" else "  (${Format.signedPercentDelta(b, a)})"
     SectionCard("Latest result", subtitle = java.text.DateFormat.getDateTimeInstance().format(latest.timestamp) + if (latest.appliedChanges > 0) " · ${latest.appliedChanges} active change(s)" else " · device defaults") {
-        InfoRow("CPU single core", "${Format.decimal(latest.cpuSingle, 0)} M iter/s${delta(latest.cpuSingle, previous?.cpuSingle)}")
-        InfoRow("CPU all cores", "${Format.decimal(latest.cpuMulti, 0)} M iter/s${delta(latest.cpuMulti, previous?.cpuMulti)}")
-        InfoRow("Memory copy", "${Format.decimal(latest.memoryGbps, 2)} GB/s${delta(latest.memoryGbps, previous?.memoryGbps)}")
+        InfoRow("CPU single core", "${Format.decimal(latest.cpuSingle, 0)} M iter/s${delta(latest.cpuSingle, median { it.cpuSingle })}")
+        InfoRow("CPU all cores", "${Format.decimal(latest.cpuMulti, 0)} M iter/s${delta(latest.cpuMulti, median { it.cpuMulti })}")
+        InfoRow("Memory copy", "${Format.decimal(latest.memoryGbps, 2)} GB/s${delta(latest.memoryGbps, median { it.memoryGbps })}")
         InfoRow("Main thread latency", "avg ${Format.decimal(latest.latencyAvgMs)} ms · p95 ${Format.decimal(latest.latencyP95Ms)} ms")
         InfoRow("Frame pacing (Sysora UI)", latest.frameP95Ms?.let { "p95 ${Format.decimal(it, 1)} ms · ${Format.decimal(latest.jankPercent, 1)}% late" })
         InfoRow("Thermal status", "${thermalLabel(latest.thermalStart) ?: "?"} → ${thermalLabel(latest.thermalEnd) ?: "?"}")
         if (!consistent) UnavailableNote("This run was disturbed: the all-core score doesn't fit the single-core score. Close other apps and run again. It isn't used for comparisons.")
-        if (previous != null) Text("Percentages compare with the last undisturbed run" + if (previous.appliedChanges != latest.appliedChanges) " (${previous.appliedChanges} active change(s) then)." else ".", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (base.isNotEmpty()) Text((if (base.size == 1) "Percentages compare with the last undisturbed run" else "Percentages compare with the median of the last ${base.size} undisturbed runs") +
+            (if (base[0].appliedChanges != latest.appliedChanges) " (${base[0].appliedChanges} active change(s) then)." else ".") +
+            (if (base.size < 3) " Run it 3 times before a change for a steadier baseline." else ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

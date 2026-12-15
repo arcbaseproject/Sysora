@@ -92,6 +92,23 @@ class BenchmarkRunner(private val power: PowerManager, private val refreshRate: 
          */
         fun consistent(single: Double, multi: Double, cores: Int) = multi >= single * 0.9 && multi <= single * cores * 1.15
 
+        /** Middle value (mean of the middle two for an even count); null when empty. */
+        fun median(values: List<Double>): Double? {
+            if (values.isEmpty()) return null
+            val v = values.sorted()
+            return if (v.size % 2 == 1) v[v.size / 2] else (v[v.size / 2 - 1] + v[v.size / 2]) / 2
+        }
+
+        /**
+         * Up to 3 undisturbed runs before the latest, all taken with the same number of active changes as the most
+         * recent of them, so a single warm or noisy run can't swing the comparison and before/after runs don't mix.
+         */
+        fun <T> baseline(previous: List<T>, ok: (T) -> Boolean, changes: (T) -> Int): List<T> {
+            val good = previous.filter(ok)
+            val first = good.firstOrNull() ?: return emptyList()
+            return good.takeWhile { changes(it) == changes(first) }.take(3)
+        }
+
         /** Sequential copy bandwidth (read + write) over two 16 MB buffers, in GB/s. */
         suspend fun memoryGbps(durationMs: Long): Double = coroutineScope {
             val size = 16 * 1024 * 1024
