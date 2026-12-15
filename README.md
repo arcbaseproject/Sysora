@@ -4,11 +4,11 @@ Sysora is a system monitor, kernel manager, app manager and performance-tuning t
 
 Every number on screen is read from the device. When Android or the kernel doesn't expose a value at your privilege level, Sysora says so instead of guessing. Every change is previewed, confirmed, written, verified, recorded, and can be rolled back.
 
-| Dashboard | AMOLED | CPU tuning | Profiles | Diagnostics | App detail |
+| Dashboard | Dark | CPU tuning | Profiles | Diagnostics | Bounded (~7 s), cancellable benchmark (CPU single/multi, memory bandwidth, main-thread latency, frame pacing). It warms up the JIT before measuring, aborts on severe thermal status, flags disturbed runs and compares each result with the last undisturbed one. Thermal zones and headroom, PSI, JSON report export. |
 |---|---|---|---|---|---|
 | ![](docs/screenshots/dashboard-light.png) | ![](docs/screenshots/dashboard-amoled.png) | ![](docs/screenshots/cpu-tuning.png) | ![](docs/screenshots/profiles.png) | ![](docs/screenshots/diagnostics.png) | ![](docs/screenshots/app-detail.png) |
 
-*Screenshots come from the Android 16 emulator in Standard mode, so many values are honestly marked unavailable.*
+*Screenshots come from the Android 16 x86_64 emulator in Shizuku mode. The emulator has no root, real CPU clock control or readable GPU, so those parts show as locked or unavailable.*
 
 ## Features
 
@@ -22,7 +22,7 @@ Every number on screen is read from the device. When Android or the kernel doesn
 | Network | Active network, addresses, DNS, private DNS, MTU, interfaces with counters, throughput history, TCP congestion control. Validated TCP controls with no speed claims. |
 | Battery | Level, temperature, voltage, instantaneous current, computed power, charge counter, cycle count, fuel-gauge capacity vs. design, 48-hour history. Measured, reported and estimated values are labeled separately. |
 | Kernel | Release/build, feature detection (GKI, PSI, ZRAM, cgroup v2, MGLRU, THP, BBR, F2FS, EROFS, io_uring, BPF JIT, page size), searchable explorer of every readable sysctl plus supported sysfs nodes, with descriptions, original values and per-parameter restore. |
-| Apps | All, user, system and disabled apps; search; sort; icons; versions; APK, app, data and cache sizes; permissions with runtime grant/revoke; reversible disable/enable with a description and consequences shown first; background restriction; ART compilation status and recompile/reset. |
+| Apps | All, user, system, disabled and removed apps; search; sort; icons; versions; APK, app, data and cache sizes; permissions with runtime grant/revoke; reversible disable/enable and background restriction; uninstall (user apps through Android's own dialog, system apps removed for the current user and restorable); ART compilation status and recompile/reset. Every change shows a description and its consequences first. |
 | Profiles | Balanced, Performance, Battery Saver and Gaming generated from this device's actual options, plus custom profiles. Preview, compare, edit, export and import (JSON), save current values as a backup, restore originals, undo any batch from history. |
 | Diagnostics | Bounded (~7 s), cancellable benchmark (CPU single/multi, memory bandwidth, main-thread latency, frame pacing) that aborts on severe thermal status, with before/after comparison. Thermal zones and headroom, PSI, JSON report export. |
 | Settings | Light/dark/system theme, dynamic color, AMOLED black, reduced motion, refresh interval, °C/°F, Shizuku and root management, Advanced mode, restore, history, diagnostics export, licenses, about. |
@@ -32,7 +32,7 @@ Every number on screen is read from the device. When Android or the kernel doesn
 | Mode | How | Unlocks |
 |---|---|---|
 | Standard | Nothing | Everything Android's public APIs and the app SELinux domain allow: device info, memory, battery, storage, network, apps, per-core clocks where readable, profiles (preview only), benchmarks. |
-| Shizuku | [Shizuku](https://shizuku.rikka.app/), started with wireless debugging or root | Shell-uid (2000) operations: disable/enable apps, runtime permissions, background restriction, ART compilation, Android settings (animation scales, Battery Saver), usage access for storage sizes, and protected reads such as `/proc/stat` (CPU load), many sysctls and fuel-gauge capacity. |
+| Shizuku | [Shizuku](https://shizuku.rikka.app/), started with wireless debugging or root | Shell-uid (2000) operations: disable/enable and uninstall/restore apps, runtime permissions, background restriction, ART compilation, Android settings (animation scales, Battery Saver), usage access for storage sizes, and protected reads such as `/proc/stat` (CPU load), many sysctls and fuel-gauge capacity. |
 | Root | Magisk, KernelSU or APatch via [libsu](https://github.com/topjohnwu/libsu) | Everything above, plus writes to the validated kernel parameters (cpufreq, GPU devfreq, `vm.*`, TCP, I/O scheduler) and reads such as ZRAM `mm_stat` and PSI. |
 
 `PrivilegeManager` owns all of this. It detects Shizuku (installed, running, version, permission, disconnects) and root, requests authorization only when you tap a button, and picks a backend per capability through the pure `BackendSelector`. If Shizuku itself runs as root, it can also write kernel parameters. Sysora never asks for root on first launch. After you grant it once, the app re-acquires it silently on later launches until you choose "Stop using root".
@@ -43,7 +43,7 @@ Every number on screen is read from the device. When Android or the kernel doesn
 * **Hard denylist.** `OperationValidator` refuses SELinux, verified boot/AVB, thermal, power-supply/charging, `kptr_restrict`, `randomize_va_space`, panic, sysrq, `core_pattern`, watchdog, BPF, firmware and similar paths whatever the catalog says. Values must match a strict character set and are shell-quoted.
 * **Engine workflow.** `OptimizationEngine` checks privileges, availability, the current value, validation and paired min/max constraints, then backs up the original. You confirm the plan, the engine writes, reads back to verify and records the result. If any step fails, the whole batch is rolled back. A half-applied batch finishes or rolls back even if the screen closes.
 * **No arbitrary commands.** The UI has no shell. Backends are reachable only from the engine and repositories.
-* **Protected packages.** Core-UID, persistent, launcher, IME, Play services, WebView, SystemUI, telephony, permission controller and similar packages cannot be changed. The engine enforces this, not only the UI. App changes are disable/enable only, never uninstall.
+* **Protected packages.** Core-UID, persistent, launcher, IME, Play services, WebView, SystemUI, telephony, permission controller and similar packages cannot be disabled or uninstalled. The engine enforces this, not only the UI. System apps are only ever removed for the current user (`pm uninstall -k --user`), keeping their data, and come back with Restore (`cmd package install-existing`), from History, or after a factory reset.
 * **Nothing automatic.** Profiles are never applied without confirmation and nothing is applied at boot. A reboot returns kernel values to stock, so a bad value cannot brick the device.
 * **No telemetry, ads or network.** Sysora has no `INTERNET` permission.
 
@@ -91,6 +91,17 @@ echo "sdk.dir=$HOME/Android/Sdk" > local.properties
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
+### Trying Shizuku mode on an emulator
+
+Google Play emulator images can't be rooted, but Shizuku runs fine over ADB:
+
+```sh
+adb install shizuku.apk   # from https://github.com/RikkaApps/Shizuku/releases
+adb shell "$(adb shell pm path moe.shizuku.privileged.api | sed 's/package://;s#/base.apk##')/lib/x86_64/libshizuku.so"
+```
+
+Then open Sysora, go to Settings › Privileges and tap Authorize Shizuku. The Shizuku server stops when the emulator restarts; run the second command again. On a phone, start Shizuku from its app with wireless debugging instead.
+
 Toolchain: AGP 9.5.3 (built-in Kotlin), Kotlin 2.5.0, KSP 2.3.15, Gradle 9.9.3, Compose BOM 2026.12.00 (Material 3 1.5.0), Room 2.8.5, Shizuku API 13.1.5, libsu 6.0.0. minSdk 31, targetSdk 37.
 
 ## Permissions
@@ -100,6 +111,7 @@ Toolchain: AGP 9.5.3 (built-in Kotlin), Kotlin 2.5.0, KSP 2.3.15, Gradle 9.9.3, 
 | `QUERY_ALL_PACKAGES` | List installed apps in the app manager. |
 | `PACKAGE_USAGE_STATS` | Per-app and per-category storage sizes. You grant it in Settings, or Sysora grants it through Shizuku when you ask. |
 | `ACCESS_NETWORK_STATE` | Active network, DNS and link details. |
+| `REQUEST_DELETE_PACKAGES` | Opens Android's own uninstall confirmation for user apps. |
 | Shizuku provider | Standard Shizuku binder handshake. |
 
 ## Hardware compatibility
@@ -111,7 +123,7 @@ Detection is dynamic: cpufreq policies, `related_cpus`, available frequencies an
 * **MediaTek / Exynos:** Mali or Immortalis via kbase/devfreq, PowerVR via devfreq, `/sys/kernel/gpu`.
 * **Custom AOSP ROMs and other kernels:** anything missing is hidden or marked unavailable.
 
-Tested on the Android 16 x86_64 emulator (Standard mode). Shizuku and root paths are covered by unit tests with mock backends, and their shell commands were checked as the shell user (uid 2000). They have not yet been run on physical rooted hardware.
+Tested on the Android 16 x86_64 emulator in Standard and Shizuku mode, including disabling, background restriction, and uninstalling and restoring a system app through Shizuku. Root paths are covered by unit tests with mock backends; they have not yet been run on physical rooted hardware.
 
 ## Known limits
 
@@ -120,6 +132,7 @@ Tested on the Android 16 x86_64 emulator (Standard mode). Shizuku and root paths
 | CPU load in Standard mode | Unavailable: SELinux blocks `/proc/stat` for apps since Android 8. Shizuku or root restores it. |
 | ZRAM `mm_stat`, PSI | Need root on most builds; the shell user is denied too. |
 | Compilation status on Android 12–13 | Parsed from `dumpsys package dexopt`, which some OEM builds format differently. Android 14+ uses `pm art dump`. |
+| Benchmark on emulators | Emulator scores swing with host load (5% between runs is normal). Run two or three times before and after a change. |
 | Frame timing of other apps | Not accessible to apps. The benchmark measures Sysora's own frame pacing and says so. |
 | Battery history | Recorded only while Sysora is open (no background service by design), so it has gaps. |
 | Power HAL interference | Vendor power HALs (Pixel included) may rewrite cpufreq min/max at runtime. Sysora verifies immediately after writing but cannot pin values. |
