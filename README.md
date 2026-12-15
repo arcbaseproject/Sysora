@@ -87,9 +87,24 @@ export JAVA_HOME=/path/to/jdk-21
 echo "sdk.dir=$HOME/Android/Sdk" > local.properties
 ./gradlew assembleDebug            # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew testDebugUnitTest        # unit, engine, validator, detection and Compose UI tests (Robolectric)
-./gradlew assembleRelease          # R8-minified, unsigned; sign with your own key
+./gradlew assembleRelease          # R8-minified; signed only if a release key is configured (below)
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
+
+### Signing a release
+
+The release build signs itself when it finds a properties file at `~/.config/sysora/keystore.properties`, or at the path in `SYSORA_KEYSTORE_PROPERTIES`. Without one, the APK is left unsigned. The file looks like this:
+
+```properties
+storeFile=/home/you/.config/sysora/release.jks
+storePassword=...
+keyAlias=sysora
+keyPassword=...
+```
+
+Create a key once with `keytool -genkeypair -keystore release.jks -alias sysora -keyalg RSA -keysize 4096 -validity 10000`. Keep it out of the repo and back it up: every future update must be signed with the same key, or installed copies can't update. Official releases are signed locally, not in CI.
+
+To publish: bump `versionCode` and `versionName` in `app/build.gradle.kts`, run `./gradlew testDebugUnitTest assembleRelease`, tag `vX.Y.Z`, and attach `app-release.apk` with its SHA-256 to a GitHub release.
 
 ### Trying Shizuku mode on an emulator
 
