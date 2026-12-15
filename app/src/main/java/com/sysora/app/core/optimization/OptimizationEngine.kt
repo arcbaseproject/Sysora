@@ -7,7 +7,6 @@ import com.sysora.app.core.privileges.Capability
 import com.sysora.app.core.privileges.ExecutionBackend
 import com.sysora.app.core.privileges.ShellResult
 import com.sysora.app.core.privileges.PrivilegeException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -72,20 +71,18 @@ class OptimizationEngine(
                 e.message
             } catch (e: PrivilegeException) {
                 "${c.label}: ${e.message}"
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
                 "${c.label}: ${e.message ?: e.javaClass.simpleName}"
             }
             if (failure != null) {
-                record(batch, plan.kind, c, item.current, null, false, failure)
+                bestEffortDatabaseUpdate { record(batch, plan.kind, c, item.current, null, false, failure) }
                 val (ok, bad) = rollback(batch, done)
                 return ApplyResult.Failure(failure, ok + bad, ok, bad)
             }
         }
         // Keep originals until every write and history insert has succeeded.
         for ((item, _) in done) {
-            backups.forgetIfMatches(item.change.target.key, item.change.value)
+            bestEffortDatabaseUpdate { backups.forgetIfMatches(item.change.target.key, item.change.value) }
         }
         return ApplyResult.Success(batch, done.size, skipped)
     }
@@ -130,9 +127,12 @@ class OptimizationEngine(
             val success = unchanged || runCatching {
                 access.write(c.target, before).ok && access.read(c.target)?.let { sameValue(it, before) } == true
             }.getOrDefault(false)
-            if (success) backups.forgetIfMatches(c.target.key, before)
+            if (success) bestEffortDatabaseUpdate { backups.forgetIfMatches(c.target.key, before) }
             if (unchanged) continue
-            record(batch, OpKind.ROLLBACK, c, current ?: c.value, before, success, if (success) "Rolled back" else "Rollback failed")
+            // A broken history database must never block recovery of the remaining targets.
+            bestEffortDatabaseUpdate {
+                record(batch, OpKind.ROLLBACK, c, current ?: c.value, before, success, if (success) "Rolled back" else "Rollback failed")
+            }
             if (success) ok++ else bad++
         }
         return ok to bad
@@ -156,6 +156,15 @@ class OptimizationEngine(
             t.atLeastPath != null && new >= cur -> 0 // raising a maximum
             t.atMostPath != null && new <= cur -> 0 // lowering a minimum
             else -> 1
+        }
+    }
+
+    private inline fun bestEffortDatabaseUpdate(update: () -> Unit) {
+        try {
+            update()
+        } catch (e: Exception) {
+            java.util.logging.Logger.getLogger("OptimizationEngine")
+                .log(java.util.logging.Level.WARNING, "Could not update operation history or backups", e)
         }
     }
 

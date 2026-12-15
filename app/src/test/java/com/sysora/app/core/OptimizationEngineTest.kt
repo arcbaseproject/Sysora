@@ -178,4 +178,19 @@ class OptimizationEngineTest {
         assertTrue(engine.apply(engine.restorePlan()) is ApplyResult.Success)
         assertTrue(originals.rows.isEmpty())
     }
+
+    @Test fun historyFailureCannotInterruptRollback() = runTest {
+        val broken = object : OperationDao by ops {
+            override suspend fun insert(e: OperationEntity) {
+                if (ops.rows.isNotEmpty()) error("Database full")
+                ops.insert(e)
+            }
+        }
+        val e = OptimizationEngine(access, { FakeBackend }, BackupManager(originals), broken)
+        val result = e.apply(e.preview(OpKind.CHANGE, "t", listOf(change(swappiness, "60"), change(vfs, "50"))))
+        assertEquals(2, (result as ApplyResult.Failure).rolledBack)
+        assertEquals("100", access.values[swappiness.key])
+        assertEquals("100", access.values[vfs.key])
+        assertTrue(originals.rows.isEmpty())
+    }
 }
