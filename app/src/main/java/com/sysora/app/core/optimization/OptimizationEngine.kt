@@ -149,12 +149,14 @@ class OptimizationEngine(
 
     /** Changes that loosen a min/max pair run first so the kernel never sees min > max mid-batch. */
     private fun relaxOrder(item: PlanItem): Int {
-        val t = item.change.tunable ?: return 1
+        val t = item.change.tunable
+        // History and backups store paths without catalog metadata.
+        val name = (item.change.target as? Target.SysFile)?.path?.substringAfterLast('/')
         val new = item.change.value.toLongOrNull() ?: return 1
         val cur = item.current?.toLongOrNull() ?: return 1
         return when {
-            t.atLeastPath != null && new >= cur -> 0 // raising a maximum
-            t.atMostPath != null && new <= cur -> 0 // lowering a minimum
+            new >= cur && (t?.atLeastPath != null || name in maxFiles) -> 0 // raising a maximum
+            new <= cur && (t?.atMostPath != null || name in minFiles) -> 0 // lowering a minimum
             else -> 1
         }
     }
@@ -170,6 +172,11 @@ class OptimizationEngine(
 
     private suspend fun record(batch: String, kind: OpKind, c: Change, old: String?, new: String?, success: Boolean, message: String) {
         history.insert(OperationEntity(0, batch, clock(), kind.name, c.target.key, c.label, old, new ?: c.value, success, message))
+    }
+
+    private companion object {
+        val maxFiles = setOf("scaling_max_freq", "max_freq", "gpu_max_clock", "dirty_ratio")
+        val minFiles = setOf("scaling_min_freq", "min_freq", "gpu_min_clock", "dirty_background_ratio")
     }
 
     private class StepFailure(message: String) : Exception(message)

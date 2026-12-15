@@ -193,4 +193,21 @@ class OptimizationEngineTest {
         assertEquals("100", access.values[vfs.key])
         assertTrue(originals.rows.isEmpty())
     }
+
+    @Test fun restoresFrequencyLimitsInSafeOrderWithoutCatalog() = runTest {
+        for (pattern in listOf("scaling_%s_freq", "%s_freq", "gpu_%s_clock")) {
+            val min = Target.SysFile("/sys/devices/platform/" + pattern.format("min"))
+            val max = Target.SysFile("/sys/devices/platform/" + pattern.format("max"))
+            for ((first, second) in listOf(min to max, max to min)) {
+                val before = if (first == min) "100" else "10"
+                val now = if (first == min) "10" else "100"
+                access.values[first.key] = before
+                access.values[second.key] = before
+                engine.apply(engine.preview(OpKind.CHANGE, "t", listOf(change(first, now), change(second, now))))
+                val restore = engine.restorePlan()
+                assertEquals(second, restore.applicable.first().change.target)
+                assertTrue(engine.apply(restore) is ApplyResult.Success)
+            }
+        }
+    }
 }
