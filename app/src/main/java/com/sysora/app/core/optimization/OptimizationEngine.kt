@@ -130,8 +130,8 @@ class OptimizationEngine(
             val success = unchanged || runCatching {
                 access.write(c.target, before).ok && access.read(c.target)?.let { sameValue(it, before) } == true
             }.getOrDefault(false)
-            if (unchanged) continue
             if (success) backups.forgetIfMatches(c.target.key, before)
+            if (unchanged) continue
             record(batch, OpKind.ROLLBACK, c, current ?: c.value, before, success, if (success) "Rolled back" else "Rollback failed")
             if (success) ok++ else bad++
         }

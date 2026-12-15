@@ -62,6 +62,8 @@ class OptimizationEngineTest {
         val r = engine.apply(engine.preview(OpKind.CHANGE, "t", listOf(change(swappiness, "60"), change(vfs, "50"))))
         r as ApplyResult.Failure
         assertTrue(r.message.contains("Permission denied"))
+        assertTrue(originals.rows.isEmpty())
+        assertEquals(0, r.rollbackFailed)
         assertEquals("100", access.values[swappiness.key])
     }
 
