@@ -1,0 +1,8 @@
+<resources>
+    <color name="sysora_icon_bg">#0B1F26</color>
+    <color name="sysora_window_light">#F5FAFC</color>
+    <color name="sysora_window_dark">#0F1416</color>
+    <style name="Theme.Sysora" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/sysora_window_light</item>
+    </style>
+</resources>
