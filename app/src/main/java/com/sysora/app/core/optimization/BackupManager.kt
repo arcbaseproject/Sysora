@@ -13,8 +13,8 @@ class BackupManager(private val dao: OriginalDao, private val clock: () -> Long 
         dao.insertIfAbsent(OriginalValueEntity(key, label, value, clock()))
 
     /** Drops the backup once the target is back at its original value, so "active changes" stays accurate. */
-    suspend fun forgetIfMatches(key: String, current: String, restored: Boolean) {
+    suspend fun forgetIfMatches(key: String, current: String) {
         val o = dao.get(key) ?: return
-        if (restored || sameValue(o.value, current)) dao.delete(key)
+        if (sameValue(o.value, current)) dao.delete(key)
     }
 }

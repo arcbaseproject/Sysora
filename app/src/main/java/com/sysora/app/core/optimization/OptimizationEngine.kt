@@ -66,7 +66,6 @@ class OptimizationEngine(
                 val after = access.read(c.target)
                 if (after == null || !sameValue(after, c.value)) throw StepFailure("${c.label}: wrote ${c.value} but the system reports ${after ?: "nothing"}.")
                 record(batch, plan.kind, c, before, after, true, "Verified")
-                backups.forgetIfMatches(c.target.key, after, restored = plan.kind == OpKind.RESTORE)
                 done += item to before
                 null
             } catch (e: StepFailure) {
@@ -83,6 +82,10 @@ class OptimizationEngine(
                 val (ok, bad) = rollback(batch, done)
                 return ApplyResult.Failure(failure, done.size, ok, bad)
             }
+        }
+        // Keep originals until every write and history insert has succeeded.
+        for ((item, _) in done) {
+            backups.forgetIfMatches(item.change.target.key, item.change.value)
         }
         return ApplyResult.Success(batch, done.size, skipped)
     }
@@ -125,7 +128,7 @@ class OptimizationEngine(
                 access.write(c.target, before).ok && access.read(c.target)?.let { sameValue(it, before) } == true
             } catch (e: PrivilegeException) { false }
             record(batch, OpKind.ROLLBACK, c, c.value, before, success, if (success) "Rolled back" else "Rollback failed")
-            if (success) { ok++; backups.forgetIfMatches(c.target.key, before, restored = false) } else bad++
+            if (success) { ok++; backups.forgetIfMatches(c.target.key, before) } else bad++
         }
         return ok to bad
     }

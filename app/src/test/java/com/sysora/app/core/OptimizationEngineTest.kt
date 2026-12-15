@@ -8,6 +8,8 @@ import com.sysora.app.core.optimization.Constraint
 import com.sysora.app.core.optimization.OpKind
 import com.sysora.app.core.optimization.OptimizationEngine
 import com.sysora.app.core.optimization.Target
+import com.sysora.app.core.database.OperationDao
+import com.sysora.app.core.database.OperationEntity
 import com.sysora.app.core.optimization.Tunable
 import com.sysora.app.core.privileges.Capability
 import kotlinx.coroutines.test.runTest
@@ -148,5 +150,17 @@ class OptimizationEngineTest {
         val r = engine.runAction("Compile", "compile:com.a.b", Capability.SHELL, "cmd package compile -m speed com.a.b")
         assertTrue(!r.ok)
         assertTrue(ops.rows.single().let { !it.success && it.kind == OpKind.PACKAGE.name })
+    }
+
+    @Test fun failedRestoreKeepsBothOriginalsForRetry() = runTest {
+        engine.apply(engine.preview(OpKind.CHANGE, "t", listOf(change(swappiness, "60"), change(vfs, "50"))))
+        access.failWrite += vfs.key
+        assertTrue(engine.apply(engine.restorePlan()) is ApplyResult.Failure)
+        assertEquals("60", access.values[swappiness.key])
+        assertEquals("100", originals.rows[swappiness.key]?.value)
+        assertEquals("100", originals.rows[vfs.key]?.value)
+        access.failWrite.clear()
+        assertTrue(engine.apply(engine.restorePlan()) is ApplyResult.Success)
+        assertTrue(originals.rows.isEmpty())
     }
 }
