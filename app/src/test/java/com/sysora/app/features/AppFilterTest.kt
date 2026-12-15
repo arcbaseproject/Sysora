@@ -5,6 +5,8 @@ import com.sysora.app.features.applications.AppInfo
 import com.sysora.app.features.applications.AppSort
 import com.sysora.app.features.applications.AppsViewModel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AppFilterTest {
@@ -19,5 +21,13 @@ class AppFilterTest {
         assertEquals(listOf("sys.app", "sys.off"), shown(AppFilter.SYSTEM))
         assertEquals(listOf("sys.off"), shown(AppFilter.DISABLED))
         assertEquals(listOf("sys.gone"), shown(AppFilter.REMOVED))
+    }
+
+    @Test fun batchSelectionSkipsProtectedRemovedAndUnprivilegedApps() {
+        assertNull(AppsViewModel.blockReason(app("user.app", false), null, canShell = false))
+        assertNull(AppsViewModel.blockReason(app("sys.app", true), null, canShell = true))
+        assertNotNull(AppsViewModel.blockReason(app("sys.app", true), null, canShell = false))
+        assertNotNull(AppsViewModel.blockReason(app("sys.app", true), "Protected", canShell = true))
+        assertNotNull(AppsViewModel.blockReason(app("sys.gone", true, installed = false), null, canShell = true))
     }
 }
