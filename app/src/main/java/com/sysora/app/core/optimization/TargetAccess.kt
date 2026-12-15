@@ -35,12 +35,7 @@ class SystemTargetAccess(
         is Target.GlobalSetting -> Settings.Global.getString(context.contentResolver, t.name) ?: "null"
         Target.PowerSave -> if (context.getSystemService(PowerManager::class.java).isPowerSaveMode) "1" else "0"
         is Target.PackageEnabled -> runCatching {
-            when (pm.getApplicationEnabledSetting(t.pkg)) {
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> "enabled"
-                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT ->
-                    if (pm.getApplicationInfo(t.pkg, 0).enabled) "enabled" else "disabled"
-                else -> "disabled"
-            }
+            packageState(pm.getApplicationEnabledSetting(t.pkg))
         }.getOrNull()
         is Target.PackageInstalled -> runCatching {
             val info = pm.getApplicationInfo(t.pkg, PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong()))
@@ -70,7 +65,7 @@ class SystemTargetAccess(
             is Target.SysFile -> "echo ${quote(v)} > ${quote(t.path)}"
             is Target.GlobalSetting -> if (v == "null") "settings delete global ${t.name}" else "settings put global ${t.name} ${quote(v)}"
             Target.PowerSave -> "cmd power set-mode ${quote(v)}"
-            is Target.PackageEnabled -> if (v == "disabled") "pm disable-user --user $userId ${quote(t.pkg)}" else "pm enable --user $userId ${quote(t.pkg)}"
+            is Target.PackageEnabled -> packageCommand(t.pkg, userId, v)
             // -k keeps the app's data so a restore brings it back as it was.
             is Target.PackageInstalled -> if (v == "removed") "pm uninstall -k --user $userId ${quote(t.pkg)}" else "cmd package install-existing --user $userId ${quote(t.pkg)}"
             is Target.Permission -> "pm ${if (v == "granted") "grant" else "revoke"} --user $userId ${quote(t.pkg)} ${quote(t.permission)}"
@@ -80,6 +75,27 @@ class SystemTargetAccess(
     }
 
     companion object {
+        internal fun packageState(state: Int): String? = when (state) {
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> "default"
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> "enabled"
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED -> "disabled-explicit"
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER -> "disabled"
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED -> "disabled-until-used"
+            else -> null
+        }
+
+        internal fun packageCommand(pkg: String, userId: Int, state: String): String {
+            val action = when (state) {
+                "default" -> "default-state"
+                "enabled" -> "enable"
+                "disabled-explicit" -> "disable"
+                "disabled" -> "disable-user"
+                "disabled-until-used" -> "disable-until-used"
+                else -> error("Unknown package state")
+            }
+            return "pm $action --user $userId ${quote(pkg)}"
+        }
+
         internal fun backgroundCommand(pkg: String, userId: Int, value: String? = null): String {
             val action = if (value == null) "get" else "set"
             val suffix = value?.let { " ${quote(it)}" }.orEmpty()

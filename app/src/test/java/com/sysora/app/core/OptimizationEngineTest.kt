@@ -212,7 +212,10 @@ class OptimizationEngineTest {
         }
     }
 
-    @Test fun backgroundCommandsUseCorrectUser() {
+    @Test fun packageDefaultAndBackgroundCommandsUseCorrectUser() {
+        val state = SystemTargetAccess.packageState(android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+        assertEquals("default", state)
+        assertEquals("pm default-state --user 10 'com.example'", SystemTargetAccess.packageCommand("com.example", 10, state!!))
         assertEquals("cmd appops get --user 10 'com.example' RUN_ANY_IN_BACKGROUND",
             SystemTargetAccess.backgroundCommand("com.example", 10))
         assertEquals("cmd appops set --user 10 'com.example' RUN_ANY_IN_BACKGROUND 'ignore'",
