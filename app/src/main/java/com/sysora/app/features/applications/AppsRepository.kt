@@ -12,6 +12,8 @@ import android.os.Build
 import android.os.Process
 import android.os.storage.StorageManager
 import android.provider.Settings
+import android.provider.Telephony
+import android.telecom.TelecomManager
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -143,9 +145,13 @@ class AppsRepository(private val context: Context, private val privileges: Privi
     }
 
     fun protectedPackages(): Set<String> {
-        val home = pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        // Every home app, not only the default: with no default set the resolver returns "android" and the real launcher went unprotected.
+        val homes = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0).map { it.activityInfo.packageName }
         val ime = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/')
-        return PackageKnowledge.protectedPackages + setOfNotNull(home, ime, context.packageName, PrivilegeManager.SHIZUKU_PACKAGE)
+        // Removing the default dialer or SMS app leaves the phone unable to place calls or receive texts.
+        val dialer = runCatching { context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage }.getOrNull()
+        val sms = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
+        return PackageKnowledge.protectedPackages + homes + setOfNotNull(ime, dialer, sms, context.packageName, PrivilegeManager.SHIZUKU_PACKAGE)
     }
 
     /** Engine-level guard: non-null when Sysora must never change this package. */
