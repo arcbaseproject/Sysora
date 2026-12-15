@@ -8,6 +8,7 @@ import com.sysora.app.core.optimization.Constraint
 import com.sysora.app.core.optimization.OpKind
 import com.sysora.app.core.optimization.OptimizationEngine
 import com.sysora.app.core.optimization.Target
+import com.sysora.app.core.optimization.TargetAccess
 import com.sysora.app.core.database.OperationDao
 import com.sysora.app.core.database.OperationEntity
 import com.sysora.app.core.optimization.Tunable
@@ -150,6 +151,18 @@ class OptimizationEngineTest {
         val r = engine.runAction("Compile", "compile:com.a.b", Capability.SHELL, "cmd package compile -m speed com.a.b")
         assertTrue(!r.ok)
         assertTrue(ops.rows.single().let { !it.success && it.kind == OpKind.PACKAGE.name })
+    }
+
+    @Test fun clampedWriteIsReverted() = runTest {
+        val clamping = object : TargetAccess by access {
+            override suspend fun write(t: Target, value: String) =
+                access.write(t, if (value == "60") "65" else value)
+        }
+        val e = OptimizationEngine(clamping, { FakeBackend }, BackupManager(originals), ops)
+        val result = e.apply(e.preview(OpKind.CHANGE, "t", listOf(change(swappiness, "60"))))
+        assertEquals(1, (result as ApplyResult.Failure).rolledBack)
+        assertEquals("100", access.values[swappiness.key])
+        assertTrue(originals.rows.isEmpty())
     }
 
     @Test fun failedRestoreKeepsBothOriginalsForRetry() = runTest {

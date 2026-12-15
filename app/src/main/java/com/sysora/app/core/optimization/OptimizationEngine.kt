@@ -61,12 +61,12 @@ class OptimizationEngine(
             val failure = try {
                 val before = access.read(c.target) ?: throw StepFailure("${c.label}: no longer available.")
                 if (plan.kind != OpKind.RESTORE) backups.saveIfAbsent(c.target.key, c.label, before)
+                done += item to before
                 val r = access.write(c.target, c.value)
                 if (!r.ok) throw StepFailure("${c.label}: ${r.message}")
                 val after = access.read(c.target)
                 if (after == null || !sameValue(after, c.value)) throw StepFailure("${c.label}: wrote ${c.value} but the system reports ${after ?: "nothing"}.")
                 record(batch, plan.kind, c, before, after, true, "Verified")
-                done += item to before
                 null
             } catch (e: StepFailure) {
                 e.message
@@ -80,7 +80,7 @@ class OptimizationEngine(
             if (failure != null) {
                 record(batch, plan.kind, c, item.current, null, false, failure)
                 val (ok, bad) = rollback(batch, done)
-                return ApplyResult.Failure(failure, done.size, ok, bad)
+                return ApplyResult.Failure(failure, ok + bad, ok, bad)
             }
         }
         // Keep originals until every write and history insert has succeeded.
@@ -124,11 +124,16 @@ class OptimizationEngine(
         var ok = 0; var bad = 0
         for ((item, before) in done.asReversed()) {
             val c = item.change
-            val success = try {
+            // A rejected write may have done nothing, or the kernel may have clamped it.
+            val current = runCatching { access.read(c.target) }.getOrNull()
+            val unchanged = current != null && sameValue(current, before)
+            val success = unchanged || runCatching {
                 access.write(c.target, before).ok && access.read(c.target)?.let { sameValue(it, before) } == true
-            } catch (e: PrivilegeException) { false }
-            record(batch, OpKind.ROLLBACK, c, c.value, before, success, if (success) "Rolled back" else "Rollback failed")
-            if (success) { ok++; backups.forgetIfMatches(c.target.key, before) } else bad++
+            }.getOrDefault(false)
+            if (unchanged) continue
+            if (success) backups.forgetIfMatches(c.target.key, before)
+            record(batch, OpKind.ROLLBACK, c, current ?: c.value, before, success, if (success) "Rolled back" else "Rollback failed")
+            if (success) ok++ else bad++
         }
         return ok to bad
     }
